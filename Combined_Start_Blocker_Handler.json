@@ -1,0 +1,805 @@
+{
+  "name": "Combined Start & Blocker Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "task-action-get",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "37ad9954-d5b1-4382-9a8f-cf9788ffb496",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -1232,
+        -48
+      ],
+      "typeVersion": 2.1,
+      "webhookId": "<REDACTED_WEBHOOK_ID>"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Extract from URL query parameters or POST body\nconst query = items[0].json.query || {};\nconst body = items[0].json.body || {};\nconst headers = items[0].json.headers || {};\n\n// Log the raw query for debugging\nconsole.log('=== RAW QUERY ===');\nconsole.log('Query object:', JSON.stringify(query, null, 2));\nconsole.log('assignee_id from query:', query.assignee_id);\n\n// Detect method\nlet method = 'GET';\nif (Object.keys(body).length > 0) {\n  method = 'POST';\n} else if (headers['content-type'] && headers['content-type'].includes('application/x-www-form-urlencoded')) {\n  method = 'POST';\n}\n\n// Determine action type\nlet actionType = query.action || body.action || 'unknown';\n\n// Get the assignee ID - no need to decode, n8n already does it\nlet passedAssigneeId = query.assignee_id || body.assignee_id || '';\n\nconsole.log('=== EXTRACTED VALUES ===');\nconsole.log('Method:', method);\nconsole.log('Action Type:', actionType);\nconsole.log('Passed Assignee ID:', passedAssigneeId);\n\n// For GET requests (button clicks - start or blocker)\nif (method === 'GET') {\n  return [{\n    json: {\n      actionType: actionType,\n      issueKey: query.issue || '',\n      slackUserId: query.user || '',\n      assigneeName: query.name || '',\n      taskTitle: query.title || '',\n      channelId: query.channel || 'C0A6VMGLU68',\n      passedAssigneeId: passedAssigneeId,\n      method: 'GET'\n    }\n  }];\n}\n\n// For POST requests (blocker form submission)\nif (method === 'POST') {\n  return [{\n    json: {\n      actionType: body.action || 'submit_blocker',\n      issueKey: body.issue || '',\n      slackUserId: body.user || '',\n      assigneeName: body.name || '',\n      taskTitle: body.title || '',\n      channelId: body.channel || 'C0A6VMGLU68',\n      blockerDescription: body.blocker_description || '',\n      passedAssigneeId: body.assignee_id || '',\n      method: 'POST'\n    }\n  }];\n}\n\n// Fallback\nreturn [{\n  json: {\n    actionType: 'unknown',\n    method: method,\n    queryData: query,\n    bodyData: body,\n    error: 'Could not determine action type'\n  }\n}];"
+      },
+      "id": "8b32ccd6-9b92-4025-a91c-0fa1cd299be5",
+      "name": "Extract Data",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        -912,
+        32
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.actionType }}",
+              "rightValue": "start",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0953ad00-d6c8-42e0-8aba-4bc8ac3fb4b8",
+      "name": "IF Start Task",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        48,
+        -144
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.actionType }}",
+              "rightValue": "blocker",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "167e1b94-971d-4886-8792-4f1ffd0a8fc3"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ae62ca1a-a05c-4e3e-829c-2c1eca7a40db",
+      "name": "IF Show Blocker Form",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        48,
+        48
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://hubcredo.atlassian.net/rest/api/3/issue/{{ $json.issueKey }}/transitions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"transition\": {\n    \"id\": \"31\"\n  }\n}",
+        "options": {}
+      },
+      "id": "351d0345-3ee8-4658-8ac7-0f6f06abd64f",
+      "name": "Update Jira to In Progress",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        272,
+        -144
+      ],
+      "typeVersion": 4.3,
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://hubcredo.atlassian.net/rest/api/3/issue/{{ $json.issueKey }}/comment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"body\": {\n    \"type\": \"doc\",\n    \"version\": 1,\n    \"content\": [\n      {\n        \"type\": \"paragraph\",\n        \"content\": [\n          {\n            \"type\": \"text\",\n            \"text\": \"✅ Task started by {{ $json.assigneeName }} at {{ $now.format('yyyy-MM-DD HH:mm:ss') }}\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+        "options": {}
+      },
+      "id": "5ec8411a-e62c-4bcb-b698-96929596ba33",
+      "name": "Add Start Comment to Jira",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        496,
+        -144
+      ],
+      "typeVersion": 4.3,
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "slackOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"channel\": \"C0A5X191B5H\",\n  \"text\": \"<!channel> ✅ @{{ $('Extract Data').item.json.assigneeName }} has started working on {{ $('Extract Data').item.json.issueKey }}: {{ $('Extract Data').item.json.taskTitle }}\",\n  \"blocks\": [\n    {\n      \"type\": \"section\",\n      \"text\": {\n        \"type\": \"mrkdwn\",\n        \"text\": \"<!channel> ✅ <@{{ $('Extract Data').item.json.slackUserId }}> has started working on *{{ $('Extract Data').item.json.issueKey }}: {{ $('Extract Data').item.json.taskTitle }}*\"\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "7d2d1a7d-a8aa-4697-a4af-24a862d93b93",
+      "name": "Notify Slack - Start",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        720,
+        -144
+      ],
+      "typeVersion": 4.3,
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <style>\n    body { font-family: Arial; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0; }\n    .success-box { background: white; padding: 50px; border-radius: 12px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }\n    h2 { color: #28a745; }\n  </style>\n</head>\n<body>\n  <div class=\"success-box\">\n    <div style=\"font-size: 60px; margin-bottom: 20px;\">✅</div>\n    <h2>Task Started Successfully!</h2>\n    <p>You can close this page now.</p>\n  </div>\n</body>\n</html>",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "38a0726e-85c2-44c3-8b3a-25258f6bbb69",
+      "name": "Respond - Task Started",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        944,
+        -144
+      ],
+      "typeVersion": 1.4
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <style>\n    body { font-family: Arial; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0; }\n    .form-box { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); max-width: 500px; width: 90%; }\n    h2 { color: #dc3545; margin-top: 0; }\n    .form-group { margin-bottom: 20px; }\n    label { display: block; margin-bottom: 8px; font-weight: bold; color: #333; }\n    textarea { width: 100%; min-height: 120px; padding: 12px; border: 2px solid #ddd; border-radius: 6px; font-family: Arial; font-size: 14px; box-sizing: border-box; }\n    button { background: #dc3545; color: white; border: none; padding: 12px 30px; border-radius: 6px; font-size: 16px; cursor: pointer; width: 100%; }\n    button:hover { background: #c82333; }\n    .info { background: #f8f9fa; padding: 12px; border-radius: 6px; margin-bottom: 20px; font-size: 14px; }\n  </style>\n</head>\n<body>\n  <div class=\"form-box\">\n    <div style=\"font-size: 48px; margin-bottom: 20px; text-align: center;\">🚫</div>\n    <h2>Report Blocker</h2>\n    <div class=\"info\">\n      <strong>Task:</strong> {{ $node[\"Extract Data\"].json.issueKey }} - {{ $node[\"Extract Data\"].json.taskTitle }}<br>\n      <strong>Assignee:</strong> {{ $node[\"Extract Data\"].json.assigneeName }}\n    </div>\n    <form method=\"POST\" action=\"https://<REDACTED_N8N_HOST>/webhook/task-action-post\">\n      <input type=\"hidden\" name=\"action\" value=\"submit_blocker\">\n      <input type=\"hidden\" name=\"issue\" value=\"{{ $node[\"Extract Data\"].json.issueKey }}\">\n      <input type=\"hidden\" name=\"user\" value=\"{{ $node[\"Extract Data\"].json.slackUserId }}\">\n      <input type=\"hidden\" name=\"name\" value=\"{{ $node[\"Extract Data\"].json.assigneeName }}\">\n      <input type=\"hidden\" name=\"title\" value=\"{{ $node[\"Extract Data\"].json.taskTitle }}\">\n      <input type=\"hidden\" name=\"channel\" value=\"{{ $node[\"Extract Data\"].json.channelId }}\">\n      <input type=\"hidden\" name=\"assignee_id\" value=\"{{ $node[\"Extract Data\"].json.passedAssigneeId }}\">\n      <div class=\"form-group\">\n        <label for=\"blocker_description\">Describe the blocker:</label>\n        <textarea id=\"blocker_description\" name=\"blocker_description\" required placeholder=\"What's blocking you from completing this task?\"></textarea>\n      </div>\n      <button type=\"submit\">Submit Blocker Report</button>\n    </form>\n  </div>\n</body>\n</html>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "522e4b4b-2829-4005-914a-46a38d12e7df",
+      "name": "Respond - Blocker Form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        272,
+        48
+      ],
+      "typeVersion": 1.4
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.actionType }}",
+              "rightValue": "submit_blocker",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "7183814e-21f6-43ab-8d60-8c1ad056a8fc"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ab563785-46bd-43ba-add7-2791b9919e5b",
+      "name": "IF Submit Blocker",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        48,
+        240
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://hubcredo.atlassian.net/rest/api/3/issue/{{ $('Extract Data').item.json.issueKey }}/comment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"body\": {\n    \"type\": \"doc\",\n    \"version\": 1,\n    \"content\": [\n      {\n        \"type\": \"paragraph\",\n        \"content\": [\n          {\n            \"type\": \"text\",\n            \"text\": \"🚫 BLOCKER REPORTED by {{ $('Extract Data').item.json.assigneeName }}\"\n          }\n        ]\n      },\n      {\n        \"type\": \"paragraph\",\n        \"content\": [\n          {\n            \"type\": \"text\",\n            \"text\": \"Details: {{ $('Extract Data').item.json.blockerDescription }}\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+        "options": {}
+      },
+      "id": "c99baba7-5e7f-4cbb-addf-4fae9e6d8995",
+      "name": "Add Blocker Comment to Jira",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        496,
+        48
+      ],
+      "typeVersion": 4.3,
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://hubcredo.atlassian.net/rest/api/3/issue/{{ $('IF Submit Blocker').item.json.issueKey }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"update\": {\n    \"labels\": [\n      {\"add\": \"BLOCKED\"}\n    ]\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "0773f660-6b7b-482f-929f-e0877e37e305",
+      "name": "Add BLOCKED Label to Jira",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        496,
+        240
+      ],
+      "typeVersion": 4.3,
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "slackOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "channel",
+              "value": "C0A5X191B5H"
+            },
+            {
+              "name": "text",
+              "value": "=<!channel> 🚫 BLOCKER REPORTED by {{ $('Extract Data').item.json.assigneeName }} on {{ $('Extract Data').item.json.issueKey }} - Details: {{ $('Extract Data').item.json.blockerDescription }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5882817-fc9f-42fb-b74c-cc81fab7b4ab",
+      "name": "Notify Slack - Blocker",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        720,
+        240
+      ],
+      "typeVersion": 4.3,
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <style>\n    body { font-family: Arial; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0; }\n    .success-box { background: white; padding: 50px; border-radius: 12px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }\n    h2 { color: #dc3545; }\n  </style>\n</head>\n<body>\n  <div class=\"success-box\">\n    <div style=\"font-size: 60px; margin-bottom: 20px;\">🚫</div>\n    <h2>Blocker Reported Successfully!</h2>\n    <p>Your team has been notified.</p>\n    <p style=\"color: #666; font-size: 14px; margin-top: 20px;\">You can close this page now.</p>\n  </div>\n</body>\n</html>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "e842afb1-845a-4e62-bfc6-861f426dd713",
+      "name": "Respond - Blocker Submitted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        944,
+        240
+      ],
+      "typeVersion": 1.4
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "task-action-post",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1232,
+        144
+      ],
+      "id": "294e212b-fe7e-499c-af01-8c6c65da7175",
+      "name": "Webhook1",
+      "webhookId": "<REDACTED_WEBHOOK_ID>"
+    },
+    {
+      "parameters": {
+        "resource": "issueComment",
+        "issueKey": "={{ $json.issueKey }}",
+        "comment": "=🚫 BLOCKER REPORTED by {{ $json.assigneeName }} - Details: {{ $json.blockerDescription }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 1,
+      "position": [
+        304,
+        240
+      ],
+      "id": "e6c19715-ee0e-4d17-9ed1-f539691123ee",
+      "name": "Add a comment",
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://hubcredo.atlassian.net/rest/api/3/issue/{{ $json.issueKey }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -736,
+        32
+      ],
+      "id": "e28a547e-e881-4b5c-a1de-ff69a16dcb82",
+      "name": "Get Current Assignee from Jira",
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get data from Extract Data node\nconst extractedData = $node[\"Extract Data\"].json;\nconst actionType = extractedData.actionType;\nconst passedAssigneeId = extractedData.passedAssigneeId;\nconst method = extractedData.method;\n\n// Get current assignee from the Jira node\nconst jiraIssue = $input.first().json;\nconst currentAssigneeAccountId = jiraIssue?.fields?.assignee?.accountId || null;\n\n// DEBUG - Log everything\nconsole.log('=== VALIDATION DEBUG ===');\nconsole.log('Method:', method);\nconsole.log('Action Type:', actionType);\nconsole.log('Passed Assignee ID:', passedAssigneeId);\nconsole.log('Current Assignee ID:', currentAssigneeAccountId);\n\n// If it's a POST request (form submission), skip validation\n// Because the form was already validated when they clicked the button\nif (method === 'POST') {\n  console.log('✅ POST request - skipping validation (already validated on button click)');\n  return [{\n    json: {\n      ...extractedData,\n      isValidUser: true  // Always allow POST requests\n    }\n  }];\n}\n\n// For GET requests, validate\nconsole.log('Do they match?', passedAssigneeId === currentAssigneeAccountId);\n\n// Check validation\nlet isValid = false;\n\nif (!currentAssigneeAccountId) {\n  console.log('❌ No assignee on task');\n} else if (!passedAssigneeId) {\n  console.log('❌ No assignee ID in URL');\n} else if (passedAssigneeId !== currentAssigneeAccountId) {\n  console.log('❌ User is not the assignee');\n} else {\n  console.log('✅ User is the assignee');\n  isValid = true;\n}\n\n// Add validation flag to the data\nreturn [{\n  json: {\n    ...extractedData,\n    isValidUser: isValid\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        80
+      ],
+      "id": "91251bcd-6196-40ea-bf49-da843acba66e",
+      "name": "Validate User Is Assignee"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "96c1e972-3c74-417d-8e2c-aba73dcf095a",
+              "leftValue": "={{ $json.isValidUser }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -352,
+        80
+      ],
+      "id": "29c75a24-53ab-4fd4-8a4d-40c0c62db31d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <style>\n    body { font-family: Arial; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0; }\n    .error-box { background: white; padding: 50px; border-radius: 12px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }\n    h2 { color: #dc3545; }\n  </style>\n</head>\n<body>\n  <div class=\"error-box\">\n    <div style=\"font-size: 60px; margin-bottom: 20px;\">🚫</div>\n    <h2>Access Denied</h2>\n    <p>This action can only be performed by the person assigned to this task.</p>\n    <p style=\"color: #666; font-size: 14px; margin-top: 20px;\">You can close this page now.</p>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        -192,
+        256
+      ],
+      "id": "8dd7446e-a327-4c33-b53b-4359b4149da2",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Data": {
+      "main": [
+        [
+          {
+            "node": "Get Current Assignee from Jira",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Start Task": {
+      "main": [
+        [
+          {
+            "node": "Update Jira to In Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Jira to In Progress": {
+      "main": [
+        [
+          {
+            "node": "Add Start Comment to Jira",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Start Comment to Jira": {
+      "main": [
+        [
+          {
+            "node": "Notify Slack - Start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Slack - Start": {
+      "main": [
+        [
+          {
+            "node": "Respond - Task Started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Show Blocker Form": {
+      "main": [
+        [
+          {
+            "node": "Respond - Blocker Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Submit Blocker": {
+      "main": [
+        [
+          {
+            "node": "Add a comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add BLOCKED Label to Jira": {
+      "main": [
+        [
+          {
+            "node": "Notify Slack - Blocker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Slack - Blocker": {
+      "main": [
+        [
+          {
+            "node": "Respond - Blocker Submitted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Extract Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add a comment": {
+      "main": [
+        [
+          {
+            "node": "Add BLOCKED Label to Jira",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Current Assignee from Jira": {
+      "main": [
+        [
+          {
+            "node": "Validate User Is Assignee",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate User Is Assignee": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "IF Start Task",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF Show Blocker Form",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF Submit Blocker",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {
+    "Webhook": [
+      {
+        "json": {
+          "headers": {
+            "host": "<REDACTED_N8N_HOST>",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/<REDACTED_IP> Safari/537.36",
+            "accept": "*/*",
+            "accept-encoding": "gzip, br",
+            "accept-language": "en-US,en;q=0.9",
+            "cdn-loop": "cloudflare; loops=1; subreqs=1",
+            "cf-connecting-ip": "<REDACTED_IP>",
+            "cf-ew-via": "15",
+            "cf-ipcountry": "IN",
+            "cf-ray": "<REDACTED>",
+            "cf-visitor": "{\"scheme\":\"https\"}",
+            "cf-worker": "n8n.cloud",
+            "cookie": "rl_page_init_referrer=RudderEncrypt%3AU2FsdGVkX1%2BaWCZ%2FwxT9F%2FsPppQ9%2Bm0W6lEP2ItsGcE%3D; rl_page_init_referring_domain=RudderEncrypt%3AU2FsdGVkX19ahQV%2FrOz%2FMz1x0XFLk%2F0kDW3LORQlIiU%3D; rl_anonymous_id=RudderEncrypt%3AU2FsdGVkX185ob6FUMbyt%2F0cfl%2FTpfiGVBr72BqSBCpiEwEU1fqlATktYT7nrigmMJ%2F9WhL1aEn87Tnq8c50Gg%3D%3D; rl_user_id=RudderEncrypt%3AU2FsdGVkX1%2BY8XyBoH4dJb36WUpVRjIdD02IJQQ%2Bp15RxgsLDs%2FAE7nhnKn%2BeY%2BcFl0fCRnm0nr%2FjL7SJqXQlSucl5sobdLMDPDuyPCiRW7jX49JQuBIDsexMuR0xMP5IYOC3eouaT5S4p7K5I82RVVZ9UL0DMovWiyg1%2BeC%2Bkc%3D; rl_trait=RudderEncrypt%3AU2FsdGVkX1%2BuRpQwSj57gY9%2BdZFluTl2pd4K5dKRlpu2eRgZhd%2B5r7Y39fMpG%2BmYerj2i2D68dfT2992AXGt3O7Nai8WvSoQLe12uCIno5uzaUGUS59lBxtEHFeUEA0qwaWlkbAHa4xweZbM7HCj%2FTW9lrJ3l%2Ft6%2B6x9NFsdloprsxt1KuX5WVf%2BWxcNXbZN6jvqhwUNposAVjgU0O22Ig%3D%3D; n8n_anonymous_id=a6468699-b479-40bb-b947-ae44ee166cbb; ph_phc_4URIAm1uYfJO7j8kWSe0J8lc8IqnstRLS7Jx8NcakHo_posthog=%7B%22%24device_id%22%3A%22019b0c58-bb33-7042-8ff2-c77238213a20%22%2C%22distinct_id%22%3A%229ed3b49e96399c647b63a1a3643de60fec30509a86483f2aa5625a86cd56a6a8%23d064d91d-ce0a-4ad1-a103-d559ea5b4742%22%2C%22%24sesid%22%3A%5B1768467173885%2C%22019bc0c5-f6c9-7a5c-91fc-2b947b69549c%22%2C1768465757878%5D%2C%22%24epp%22%3Atrue%2C%22%24initial_person_info%22%3A%7B%22r%22%3A%22%24direct%22%2C%22u%22%3A%22https%3A%2F%<REDACTED_N8N_HOST>%2F%22%7D%7D; rl_session=RudderEncrypt%3AU2FsdGVkX19pLB%2BLNvjdpV051V7KmFh%2F7hEmfC69gs%2F0OQUaqV3H8uOaixsxYUf%2F3mro3RezRRBp8D%2BKOnzJ%2F0NTkI928oH6UcPQXP3iKA3d2yhfOfswLsikANkzbdQbrpixkkBhI40mWtwd45Pzgw%3D%3D",
+            "priority": "u=1, i",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "none",
+            "sec-fetch-storage-access": "active",
+            "sec-gpc": "1",
+            "x-forwarded-for": "<REDACTED_IP>",
+            "x-forwarded-host": "<REDACTED_N8N_HOST>",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "<REDACTED>",
+            "x-is-trusted": "yes",
+            "x-real-ip": "<REDACTED_IP>"
+          },
+          "params": {},
+          "query": {
+            "action": "start",
+            "issue": "HIS-32",
+            "user": "U09U97VUX34",
+            "name": "<REDACTED_USERNAME>",
+            "title": "Wednesday testing",
+            "assignee_id": "<REDACTED_JIRA_ACCOUNT_ID>"
+          },
+          "body": {},
+          "webhookUrl": "https://<REDACTED_N8N_HOST>/webhook/task-action-get",
+          "executionMode": "production"
+        }
+      }
+    ],
+    "Webhook1": [
+      {
+        "json": {
+          "headers": {
+            "host": "<REDACTED_N8N_HOST>",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/<REDACTED_IP> Safari/537.36",
+            "content-length": "140",
+            "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+            "accept-encoding": "gzip, br",
+            "accept-language": "en-US,en;q=0.6",
+            "cache-control": "max-age=0",
+            "cdn-loop": "cloudflare; loops=1; subreqs=1",
+            "cf-connecting-ip": "<REDACTED_IP>",
+            "cf-ew-via": "15",
+            "cf-ipcountry": "IN",
+            "cf-ray": "<REDACTED>",
+            "cf-visitor": "{\"scheme\":\"https\"}",
+            "cf-worker": "n8n.cloud",
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "null",
+            "priority": "u=0, i",
+            "sec-ch-ua": "\"Brave\";v=\"143\", \"Chromium\";v=\"143\", \"Not A(Brand\";v=\"24\"",
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": "\"Windows\"",
+            "sec-fetch-dest": "document",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-user": "?1",
+            "sec-gpc": "1",
+            "upgrade-insecure-requests": "1",
+            "x-forwarded-for": "<REDACTED_IP>",
+            "x-forwarded-host": "<REDACTED_N8N_HOST>",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "<REDACTED>",
+            "x-is-trusted": "yes",
+            "x-real-ip": "<REDACTED_IP>"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "action": "submit_blocker",
+            "issue": "HIS-32",
+            "user": "U09U97VUX34",
+            "name": "<REDACTED_USERNAME>",
+            "title": "Wednesday testing",
+            "channel": "C0A6VMGLU68",
+            "blocker_description": "idk"
+          },
+          "webhookUrl": "https://<REDACTED_N8N_HOST>/webhook/task-action-post",
+          "executionMode": "production"
+        }
+      }
+    ]
+  },
+  "triggerCount": 2,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
